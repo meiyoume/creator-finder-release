@@ -1,27 +1,27 @@
 {
-  "version": "1.1.8",
-  "publishedAt": "2026-11-30T11:23:52.856Z",
-  "notes": "# 1.1.8\n\n这一版主要修「搜索源被限流时被误标成平台出错」和「更新器不够硬」两类问题，并补了打包安检。\n\n## 重要：1.1.8 起更新器强制校验 SHA-256\n\n- 下载前必须拿到合法的 `sha256`（64 位十六进制），缺失或格式不对**直接拒绝下载**，不再「没有就跳过校验」。\n- 下载完成后重新计算哈希比对，不一致立刻删除文件并报错，不会解压、不会覆盖。\n- 解压出来的 `package.json` 必须是本软件（`name: creator-finder`），否则拒绝覆盖。\n- 更新包只允许从 `%TEMP%\\creator-finder-update` 里安装；路径判定用 `path.relative`（大小写归一）+ `realpath` 复核，防 `..` 穿越、同前缀目录和指向外部的 junction。\n- 更新暂存目录现在启动时和覆盖完成后各清一次，不再堆几百 MB。\n\n## 修复\n\n- **DDG 的 202 不再清掉 Brave 的冷却与配额轮次**：换出口时只清对应引擎的状态，避免「换出口→清冷却→再撞」的循环。\n- **区分「本轮配额用完」和「站点冷却」**：配额用尽时说「已在本平台的第一个关键词上用掉 / 已分给 X，不是站点冷却」；如果 DDG 同时在冷却，一并说明还剩几分钟。\n- **搜索源不可用不再算平台出错**：Brave/DDG 返回 HTTP 失败、200 空壳或配额用尽时，日志是「TikTok 的搜索源暂时不可用（…），本轮先跳过这个关键词」，平台卡显示「完成」，结束提示「关键词已跑完」，不再标红「出错」。\n- **修复关闭时重建临时目录**：`Engine.close()` 现在会取消游标防抖写盘定时器，不会在删掉临时目录后又把 `keyword-cursor.json` 写回去。\n- **装到 Program Files 也能用**：程序目录不可写时自动把 `data/`、`results/` 回退到 userData，并在界面顶部提示；便携版行为不变。\n- **更新状态写盘失败会告警**：不再静默丢冷却与配额轮次。\n- **种子召回改为抽样**：YouTube 种子池按小/中/大分层打散抽 20 个抓 RSS（此前固定取前 20，偏大号）。本次实测召回没有提升，瓶颈是小型创作者资料里很少写 X/TikTok 外链，属于内容限制。\n\n## 打包与验收\n\n- 发布包出厂安检：命中 `data/`、`results/`、`.env`、`*.out.txt`、BSA key、私钥块或本机绝对路径就直接中止打包。\n- 回归 71/71；中文路径（`C:\\cf-upd-中文测试`）真升级 1.1.6 → 1.1.8 通过：用户 `data/seen.json` 与 `results/` 原样保留，暂存目录替换后 1 秒内清空。\n\n## 升级方式\n\n- 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启。\n- 便携版：同上下载便携包，或手动解压覆盖（`data/`、`results/` 不会被覆盖）。\n",
+  "version": "1.2.0",
+  "publishedAt": "2026-12-01T19:15:30.787Z",
+  "notes": "# 1.2.0\n\n这一版解决「不勾 YouTube 就几乎抓不到人」的问题：X / TikTok 现在有自己的独立发现通道，不再依赖搜索引擎配额；同时新增可选的本机小号加速入口（Beta）。\n\n## 【已完整实测】\n\n### 免登录三平台独立发现 + 软配额均衡\n\n- **软配额**：多平台时每个平台先跑 `ceil(目标/平台数)`，达到就暂停（不是结束整轮），其余平台跑完后回到补齐阶段。日志会写「已达软配额 N，先暂停；等其它平台跑完后再补齐剩余名额」。\n- **实测（真实 Electron、真实网络、代理出口）**：YouTube + X + TikTok / 新闻时政 / 目标 15 → **15/15**，三个平台各 5 个，配额 5/5/5，结束原因 `target`。\n- **耗时从 560s 降到 320s、请求从 130 次降到 65 次**（同一配置前后对比）。变快的主要原因是下面这条修复让 TikTok 标签页真正拿到了结构化数据，不再逐个查主页。\n- **单平台独立成立**：只勾 X / 新闻 / 目标 5 → 5/5（492s、78 请求，浏览器多引擎 20 页取 50 个句柄）；只勾 TikTok / 木工 / 目标 5 → 5/5（530s、55 请求，标签页取 81 个作者句柄）。\n\n### 油管「关于」页外链 + 聚合页二跳拆包\n\n- 「关于」页先解析页面内嵌 `ytInitialData` 的 `channelExternalLinkViewModel`（含 `/redirect?q=` 解包），拿不到才降级隐藏浏览器。\n- 单轮上限提到 20 个频道（内嵌解析很便宜）；浏览器兜底单独给小预算（4 次），防止被 1.5MB 页面拖慢。\n- 实测 C3：about 检查 5 个频道，全部走内嵌数据（浏览器兜底 0 次）。\n- 聚合页（Linktree / Beacons / Carrd 等 12 个域名）二跳拆包，单轮 ≤25 页，结果进 12 小时缓存。\n\n### 平台水源熔断\n\n- 只对搜索依赖型平台（X / TikTok / Rumble）生效；判定条件是「Brave 无配额 + DDG 不可用 + 浏览器多引擎全部冷却 + 桥接无存货 + 种子采集完成 + YouTube 队列已空」。\n- 熔断后在平台卡显示「水源耗尽」、结束标签显示「搜索源耗尽」，并给出三条可执行建议。\n- **实测**：便携版默认直连（Google / Startpage / DDG 均不可达）时，仅 X / 目标 3 → 0/3、14 请求、4m20s 干净收尾，X 卡显示「水源耗尽」，不再 29 分钟空转。\n\n### 安全加固与打包门禁\n\n- **登录态与页面数据分层**：主界面、`cf-net`、匿名工作页 `cf-anon-worker`、登录分区 `persist:cf-login-*` 互不共享 Cookie/缓存。\n- **工作页采集的最小权限**：worker preload 只回传 `http(s)` 响应文本，单条上限 4MB，不向 `window` 暴露 `require` / `ipcRenderer` / `process`；主进程侧校验 `event.sender` 与帧协议。实测页面可达面为 `require/ipcRenderer/process/Buffer/global` 全部 `undefined`。\n- **打包门禁新增规则**：`Partitions/`、`Cookies(-journal)`、`Local Storage/`、`Session Storage/`、`Network Persistent State` 文件名直接拦；`auth_token` / `ct0` / `sessionid` / `sid_tt` 令牌（赋值 + ≥16 字符值）直接拦；不误伤源码里的字段名列表。\n- **回归 88/88**，临时目录全清；发布包出厂安检 3/3 通过。\n\n### 修复的真问题\n\n- **抓取层根本性缺陷**：本机 Electron 33 没有 `webRequest.filterResponseData`（`typeof === undefined`）。此前依赖它抓结构化 JSON 的路径实际上一直返回 0 条，靠 HTML 兜底掩盖。现已改为 preload 旁路采集，gzip / brotli 响应实测都能完整解出并解析。\n- **X 未登录跳转被误判为加载失败**：`x.com/search` 会重定向到 `/i/jf/onboarding/web?mode=login`，`ERR_FAILED(-2)` 被当成致命错误导致连「这是登录墙」都判不出来。现在 -2/-3 不再视为致命，改为按最终 URL 判定。\n- **结束状态显示**：达成目标时所有平台卡显示「完成」（此前中途的配额/冷却状态会残留，出现 5/5 却显示「冷却」）；水源耗尽优先于配额/冷却。\n- **TikTok 标签页作者排序**：标签页按视频热度排，前段全是大号，原来「连续 6 个区间外就收手」会把 55 个候选砍到只核验 16 个、结果 0 个。标签来源放宽到 30。\n\n## 【Beta 实验性功能】可选本地小号\n\n设置页新增「05 本地小号（可选）」，默认为关闭状态，软件仍是开箱即用的 `LOCAL / NO LOGIN`。\n\n- **两个独立登录分区**：X 用 `persist:cf-login-x`，TikTok 用 `persist:cf-login-tiktok`；登录窗口 1100×760，与工作窗口都自动跟随软件当前代理设置。\n- **状态自动识别**：X 检测 `auth_token` + `ct0`，TikTok 检测 `sessionid`；登录成功后自动从「未连接」变「已连接（本地小号）」。「退出并清除」会调用 `clearStorageData` + `clearCache` 彻底清空该分区。\n- **登录态直采**：TikTok 走 `search/user`（解析 `user_list[].user_info`），X 走 `search?f=live` 拦 GraphQL `SearchTimeline`；粉丝数区间外的候选不再花费主页请求。\n- **控频**：关键词之间 3~6 秒、滚动间隔 2~4 秒、单关键词最多滚 3 次、工作页严格串行。\n- **失效自动降级**：跳登录页/验证页 → 标记「登录已失效」；429 或异常状态码 → 该平台登录态冷却 30 分钟。两种情况都无缝回退到免登录模式，本轮不中断。\n\n**Beta 说明（请注意）**：这一块目前完成的是**自动化单测、登录窗隔离安全审计、未登录回退验证**。**真实小号的长跑表现仍在持续验证中，尚未做过真号实测**。因此请不要把它当作已验收的稳定功能；如果登录后行为异常，直接在设置页点「退出并清除」即可完全回到免登录模式。我们不建议使用主号。\n\n## 升级方式\n\n- 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启。\n- 便携版：同上下载便携包，或手动解压覆盖（`data/`、`results/` 不会被覆盖）。\n\n## 校验值\n\n见 `latest.json` 中三个资产的 `sha256`；更新器会强制校验，不匹配直接拒绝安装。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-1.1.8-portable.zip",
-      "size": 115120786,
-      "sha256": "D0DB8B91884667F9E8A9F33DF805041FDA6A391FA230F13208E9564E6783279C",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.1.8/creator-finder-1.1.8-portable.zip",
+      "name": "creator-finder-1.2.0-portable.zip",
+      "size": 115157525,
+      "sha256": "5FEACE2F003879382E3BC32B8490857AE31CA51812B5479EC44D855B877E03F8",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-1.2.0-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-1.1.8-standard.zip",
-      "size": 115120628,
-      "sha256": "21E907044E254BDC29CAFE1D9879D6F15101C2AB74243BE61DDF0B604B7B52B4",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.1.8/creator-finder-1.1.8-standard.zip",
+      "name": "creator-finder-1.2.0-standard.zip",
+      "size": 115157370,
+      "sha256": "3EC3D554F7F44386FEEC81B8B51C0A48834CA7E463B783DAB9861D7911FAD0BF",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-1.2.0-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-1.1.8.zip",
-      "size": 146875,
-      "sha256": "19F835731CE1C292599C1C5994DC12ACA24104D295DBB3896746EC3024D4418B",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.1.8/creator-finder-source-1.1.8.zip"
+      "name": "creator-finder-source-1.2.0.zip",
+      "size": 183365,
+      "sha256": "0F188318855BDC6CC0853A78106BCD12D1734D461AE0C9A20D94D3FAFBB13C8F",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-source-1.2.0.zip"
     }
   }
 }
