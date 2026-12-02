@@ -1,27 +1,27 @@
 {
-  "version": "1.2.0",
-  "publishedAt": "2026-12-01T19:15:30.787Z",
-  "notes": "# 1.2.0\n\n这一版解决「不勾 YouTube 就几乎抓不到人」的问题：X / TikTok 现在有自己的独立发现通道，不再依赖搜索引擎配额；同时新增可选的本机小号加速入口（Beta）。\n\n## 【已完整实测】\n\n### 免登录三平台独立发现 + 软配额均衡\n\n- **软配额**：多平台时每个平台先跑 `ceil(目标/平台数)`，达到就暂停（不是结束整轮），其余平台跑完后回到补齐阶段。日志会写「已达软配额 N，先暂停；等其它平台跑完后再补齐剩余名额」。\n- **实测（真实 Electron、真实网络、代理出口）**：YouTube + X + TikTok / 新闻时政 / 目标 15 → **15/15**，三个平台各 5 个，配额 5/5/5，结束原因 `target`。\n- **耗时从 560s 降到 320s、请求从 130 次降到 65 次**（同一配置前后对比）。变快的主要原因是下面这条修复让 TikTok 标签页真正拿到了结构化数据，不再逐个查主页。\n- **单平台独立成立**：只勾 X / 新闻 / 目标 5 → 5/5（492s、78 请求，浏览器多引擎 20 页取 50 个句柄）；只勾 TikTok / 木工 / 目标 5 → 5/5（530s、55 请求，标签页取 81 个作者句柄）。\n\n### 油管「关于」页外链 + 聚合页二跳拆包\n\n- 「关于」页先解析页面内嵌 `ytInitialData` 的 `channelExternalLinkViewModel`（含 `/redirect?q=` 解包），拿不到才降级隐藏浏览器。\n- 单轮上限提到 20 个频道（内嵌解析很便宜）；浏览器兜底单独给小预算（4 次），防止被 1.5MB 页面拖慢。\n- 实测 C3：about 检查 5 个频道，全部走内嵌数据（浏览器兜底 0 次）。\n- 聚合页（Linktree / Beacons / Carrd 等 12 个域名）二跳拆包，单轮 ≤25 页，结果进 12 小时缓存。\n\n### 平台水源熔断\n\n- 只对搜索依赖型平台（X / TikTok / Rumble）生效；判定条件是「Brave 无配额 + DDG 不可用 + 浏览器多引擎全部冷却 + 桥接无存货 + 种子采集完成 + YouTube 队列已空」。\n- 熔断后在平台卡显示「水源耗尽」、结束标签显示「搜索源耗尽」，并给出三条可执行建议。\n- **实测**：便携版默认直连（Google / Startpage / DDG 均不可达）时，仅 X / 目标 3 → 0/3、14 请求、4m20s 干净收尾，X 卡显示「水源耗尽」，不再 29 分钟空转。\n\n### 安全加固与打包门禁\n\n- **登录态与页面数据分层**：主界面、`cf-net`、匿名工作页 `cf-anon-worker`、登录分区 `persist:cf-login-*` 互不共享 Cookie/缓存。\n- **工作页采集的最小权限**：worker preload 只回传 `http(s)` 响应文本，单条上限 4MB，不向 `window` 暴露 `require` / `ipcRenderer` / `process`；主进程侧校验 `event.sender` 与帧协议。实测页面可达面为 `require/ipcRenderer/process/Buffer/global` 全部 `undefined`。\n- **打包门禁新增规则**：`Partitions/`、`Cookies(-journal)`、`Local Storage/`、`Session Storage/`、`Network Persistent State` 文件名直接拦；`auth_token` / `ct0` / `sessionid` / `sid_tt` 令牌（赋值 + ≥16 字符值）直接拦；不误伤源码里的字段名列表。\n- **回归 88/88**，临时目录全清；发布包出厂安检 3/3 通过。\n\n### 修复的真问题\n\n- **抓取层根本性缺陷**：本机 Electron 33 没有 `webRequest.filterResponseData`（`typeof === undefined`）。此前依赖它抓结构化 JSON 的路径实际上一直返回 0 条，靠 HTML 兜底掩盖。现已改为 preload 旁路采集，gzip / brotli 响应实测都能完整解出并解析。\n- **X 未登录跳转被误判为加载失败**：`x.com/search` 会重定向到 `/i/jf/onboarding/web?mode=login`，`ERR_FAILED(-2)` 被当成致命错误导致连「这是登录墙」都判不出来。现在 -2/-3 不再视为致命，改为按最终 URL 判定。\n- **结束状态显示**：达成目标时所有平台卡显示「完成」（此前中途的配额/冷却状态会残留，出现 5/5 却显示「冷却」）；水源耗尽优先于配额/冷却。\n- **TikTok 标签页作者排序**：标签页按视频热度排，前段全是大号，原来「连续 6 个区间外就收手」会把 55 个候选砍到只核验 16 个、结果 0 个。标签来源放宽到 30。\n\n## 【Beta 实验性功能】可选本地小号\n\n设置页新增「05 本地小号（可选）」，默认为关闭状态，软件仍是开箱即用的 `LOCAL / NO LOGIN`。\n\n- **两个独立登录分区**：X 用 `persist:cf-login-x`，TikTok 用 `persist:cf-login-tiktok`；登录窗口 1100×760，与工作窗口都自动跟随软件当前代理设置。\n- **状态自动识别**：X 检测 `auth_token` + `ct0`，TikTok 检测 `sessionid`；登录成功后自动从「未连接」变「已连接（本地小号）」。「退出并清除」会调用 `clearStorageData` + `clearCache` 彻底清空该分区。\n- **登录态直采**：TikTok 走 `search/user`（解析 `user_list[].user_info`），X 走 `search?f=live` 拦 GraphQL `SearchTimeline`；粉丝数区间外的候选不再花费主页请求。\n- **控频**：关键词之间 3~6 秒、滚动间隔 2~4 秒、单关键词最多滚 3 次、工作页严格串行。\n- **失效自动降级**：跳登录页/验证页 → 标记「登录已失效」；429 或异常状态码 → 该平台登录态冷却 30 分钟。两种情况都无缝回退到免登录模式，本轮不中断。\n\n**Beta 说明（请注意）**：这一块目前完成的是**自动化单测、登录窗隔离安全审计、未登录回退验证**。**真实小号的长跑表现仍在持续验证中，尚未做过真号实测**。因此请不要把它当作已验收的稳定功能；如果登录后行为异常，直接在设置页点「退出并清除」即可完全回到免登录模式。我们不建议使用主号。\n\n## 升级方式\n\n- 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启。\n- 便携版：同上下载便携包，或手动解压覆盖（`data/`、`results/` 不会被覆盖）。\n\n## 校验值\n\n见 `latest.json` 中三个资产的 `sha256`；更新器会强制校验，不匹配直接拒绝安装。\n",
+  "version": "1.2.1",
+  "publishedAt": "2026-12-02T12:06:42.889Z",
+  "notes": "# 1.2.1\n\n这一版解决「普通用户不开 TUN、只开代理软件的『系统代理』时搜不到东西」的问题：代理一栏留空时，软件默认自动跟随系统代理，开箱即用。\n\n## 【已完整实测】\n\n### 留空 = 自动跟随系统代理\n\n- 代理现在有三种状态，优先级从高到低：手动填写的地址 > `direct` 强制直连 > 留空自动跟随。\n- 留空时，每次启动任务、打开登录窗、检查更新前都会实时探测系统代理（无需重启软件）：\n  - Electron 出口用 `session.setProxy({mode:'system'})` + `resolveProxy` 取真实路由；\n  - curl / 纯 Node 出口读 `HTTPS_PROXY/HTTP_PROXY` 与 Windows 注册表 `ProxyEnable/ProxyServer`；\n  - 日志第一行会明确写出：`代理：自动（系统代理 → http://127.0.0.1:7897）` 或 `代理：自动（未检测到系统代理，当前直连）`。\n- 四个网络出口统一走同一个决策层：`cf-net`、匿名工作页、`persist:cf-login-*` 登录分区、更新器（GitHub API / jsDelivr / 资产下载）。\n- `127.0.0.1` / `localhost` / `::1`（含本地 17897）永远绕过代理。\n\n### 实测（Windows 11，系统代理开、TUN 关、代理一栏留空）\n\n- **三平台**：YouTube + X + TikTok / 新闻时政 / 目标 15 → **15/15**，三平台各 5 个，94 请求、681 秒；`failed / cooldown / 水源耗尽` 全空，整轮 **0 条 HTTP 0**。\n- **更新检查**：界面「检查更新」留空代理 → 真实 IPC 调用 `checkUpdate()` 成功连到 `api.github.com`（约 0.7 秒）。\n- **强制直连对照**：系统代理仍开着，但代理栏填 `direct`、只跑 X / 目标 3 → 0/3、14 请求、253 秒干净收尾，X 卡显示「水源耗尽」；没有被系统代理偷偷劫持。\n- 界面首行日志实测就是代理探测结果；发布包解包实跑同样通过。\n\n### 代理失败的提示\n\n- 如果「自动跟随」但没探测到系统代理、且本轮所有请求都是网络层失败（HTTP 0），结束时会明确提示：打开代理软件的「系统代理」开关（不用开 TUN），或到 04 网络通道手动填端口，或填 `direct` 强制直连。\n\n### 修复\n\n- 登录态直采不会再因为代理栏留空而绕开系统代理。\n- 首行代理日志不会再被界面启动时的日志清空动作吞掉。\n\n### 回归\n\n- `node _bugcheck.cjs` **93/93**（新增三态解析、注册表多格式、优先级、首行顺序、熔断引导、两包无硬编码端口等用例）。\n- 发布包出厂安检 3/3；便携版与标准版都默认留空，没有硬编码端口。\n\n## 【已知边界】\n\n- 登录窗的「打开前热探测」已接入，但本轮没有做真实登录窗长跑实测；登录小号本身仍是 1.2.0 的 Beta 状态。\n- 纯 Node 回退不解析 PAC `AutoConfigURL`；Electron 出口通过 `resolveProxy` 支持 PAC。\n- 任务运行中途切换系统代理：Chromium 出口会实时跟随，curl 出口按任务开始时的路由；下一次任务 / 登录窗 / 更新检查会重新探测（符合「每次启动前热探测」的设计）。\n- 旧设置迁移只清掉历史默认值 `http://127.0.0.1:7897`，用户手填的其它代理地址原样保留。\n\n## 升级方式\n\n- 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启。\n- 便携版：同上下载便携包，或手动解压覆盖（`data/`、`results/` 不会被覆盖）。\n\n## 校验值\n\n见 `latest.json` 中三个资产的 `sha256`；更新器会强制校验，不匹配直接拒绝安装。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-1.2.0-portable.zip",
-      "size": 115157525,
-      "sha256": "5FEACE2F003879382E3BC32B8490857AE31CA51812B5479EC44D855B877E03F8",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-1.2.0-portable.zip",
+      "name": "creator-finder-1.2.1-portable.zip",
+      "size": 115165102,
+      "sha256": "5C1BC5CE5CC10B509026AB64F423A1F766C3E43D384948138C4C644ABC05D259",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-1.2.1-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-1.2.0-standard.zip",
-      "size": 115157370,
-      "sha256": "3EC3D554F7F44386FEEC81B8B51C0A48834CA7E463B783DAB9861D7911FAD0BF",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-1.2.0-standard.zip",
+      "name": "creator-finder-1.2.1-standard.zip",
+      "size": 115164904,
+      "sha256": "A82C0EB160EB47B14D466F67542A667E4102AEDE2E3AFC6FFA3C95C35670F391",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-1.2.1-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-1.2.0.zip",
-      "size": 183365,
-      "sha256": "0F188318855BDC6CC0853A78106BCD12D1734D461AE0C9A20D94D3FAFBB13C8F",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.0/creator-finder-source-1.2.0.zip"
+      "name": "creator-finder-source-1.2.1.zip",
+      "size": 190842,
+      "sha256": "B04835EA6ABA4A04E14449D3B356FCFF922289076A0EA572C09F749B405B4C07",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-source-1.2.1.zip"
     }
   }
 }
