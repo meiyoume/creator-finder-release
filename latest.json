@@ -1,27 +1,27 @@
 {
-  "version": "1.2.1",
-  "publishedAt": "2026-12-02T12:06:42.889Z",
-  "notes": "# 1.2.1\n\n这一版解决「普通用户不开 TUN、只开代理软件的『系统代理』时搜不到东西」的问题：代理一栏留空时，软件默认自动跟随系统代理，开箱即用。\n\n## 【已完整实测】\n\n### 留空 = 自动跟随系统代理\n\n- 代理现在有三种状态，优先级从高到低：手动填写的地址 > `direct` 强制直连 > 留空自动跟随。\n- 留空时，每次启动任务、打开登录窗、检查更新前都会实时探测系统代理（无需重启软件）：\n  - Electron 出口用 `session.setProxy({mode:'system'})` + `resolveProxy` 取真实路由；\n  - curl / 纯 Node 出口读 `HTTPS_PROXY/HTTP_PROXY` 与 Windows 注册表 `ProxyEnable/ProxyServer`；\n  - 日志第一行会明确写出：`代理：自动（系统代理 → http://127.0.0.1:7897）` 或 `代理：自动（未检测到系统代理，当前直连）`。\n- 四个网络出口统一走同一个决策层：`cf-net`、匿名工作页、`persist:cf-login-*` 登录分区、更新器（GitHub API / jsDelivr / 资产下载）。\n- `127.0.0.1` / `localhost` / `::1`（含本地 17897）永远绕过代理。\n\n### 实测（Windows 11，系统代理开、TUN 关、代理一栏留空）\n\n- **三平台**：YouTube + X + TikTok / 新闻时政 / 目标 15 → **15/15**，三平台各 5 个，94 请求、681 秒；`failed / cooldown / 水源耗尽` 全空，整轮 **0 条 HTTP 0**。\n- **更新检查**：界面「检查更新」留空代理 → 真实 IPC 调用 `checkUpdate()` 成功连到 `api.github.com`（约 0.7 秒）。\n- **强制直连对照**：系统代理仍开着，但代理栏填 `direct`、只跑 X / 目标 3 → 0/3、14 请求、253 秒干净收尾，X 卡显示「水源耗尽」；没有被系统代理偷偷劫持。\n- 界面首行日志实测就是代理探测结果；发布包解包实跑同样通过。\n\n### 代理失败的提示\n\n- 如果「自动跟随」但没探测到系统代理、且本轮所有请求都是网络层失败（HTTP 0），结束时会明确提示：打开代理软件的「系统代理」开关（不用开 TUN），或到 04 网络通道手动填端口，或填 `direct` 强制直连。\n\n### 修复\n\n- 登录态直采不会再因为代理栏留空而绕开系统代理。\n- 首行代理日志不会再被界面启动时的日志清空动作吞掉。\n\n### 回归\n\n- `node _bugcheck.cjs` **93/93**（新增三态解析、注册表多格式、优先级、首行顺序、熔断引导、两包无硬编码端口等用例）。\n- 发布包出厂安检 3/3；便携版与标准版都默认留空，没有硬编码端口。\n\n## 【已知边界】\n\n- 登录窗的「打开前热探测」已接入，但本轮没有做真实登录窗长跑实测；登录小号本身仍是 1.2.0 的 Beta 状态。\n- 纯 Node 回退不解析 PAC `AutoConfigURL`；Electron 出口通过 `resolveProxy` 支持 PAC。\n- 任务运行中途切换系统代理：Chromium 出口会实时跟随，curl 出口按任务开始时的路由；下一次任务 / 登录窗 / 更新检查会重新探测（符合「每次启动前热探测」的设计）。\n- 旧设置迁移只清掉历史默认值 `http://127.0.0.1:7897`，用户手填的其它代理地址原样保留。\n\n## 升级方式\n\n- 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启。\n- 便携版：同上下载便携包，或手动解压覆盖（`data/`、`results/` 不会被覆盖）。\n\n## 校验值\n\n见 `latest.json` 中三个资产的 `sha256`；更新器会强制校验，不匹配直接拒绝安装。\n",
+  "version": "2.0.0",
+  "publishedAt": "2026-12-05T09:42:23.135Z",
+  "notes": "# v2.0.0 · 架构重构\n\n这一版是完整重写：网络层、数据层、采集流水线、界面全部换新，同时保持与 v1.2.x 的数据和升级链路兼容。\n\n## 【v2.0 架构重构与已完整实测】\n\n### 全 Chromium 统一网络栈\n- 所有 HTTP 走 Electron 的 `session.fetch()`（v1 的 curl 分支全部移除），从根上保证「代理一栏留空 = 跟随 Windows 系统代理」。\n- **实测**：系统代理开、TUN 关、代理栏留空 → 开机体检 1058ms、4/4 探针全通、三平台采集正常出结果。\n- 系统代理、手填地址、`direct` 强制直连三态贯穿匿名工作窗与登录窗，不会再出现「工作窗绕过代理」。\n- `127.0.0.1` / `localhost` / `::1` 永远绕过代理。\n\n### 开机 2 秒网络体检\n- 启动自动跑 4 个探针（YouTube / TikTok / X / GitHub），带 4 秒硬超时。\n- 顶部常驻体检灯：绿 = 全通，黄 = 部分可达，红 = 不通；鼠标一点即重测。\n- 未连外网时顶部直接出人话引导条：「请开启代理软件『系统代理』开关，无需开 TUN」。\n- **实测**：直连模式下 3.5 秒内拦下、0 次抓取请求，提示文案正确。\n\n### 本地 SQLite 博主库（核心卖点）\n- 全量入库：抓到真实粉丝数与活跃时间的频道，**不管是否落在本次筛选区间都写进本地库**。\n- **毫秒级重筛**：改粉丝区间 / 活跃天数 / 关键词 / 平台 / 状态，全部基于本地 SQL，**零网络请求**。实测 5K–20K ↔ 1K–100K 切换 **SQL 0ms / 端到端 1ms**。\n- 14 天防重缓存：查过的句柄 14 天内不再发详情请求。实测二次运行 cacheSkipped 占 40%。\n- 人工状态管理：新发现 / 已收藏 / 已联系 / 已忽略 + 自由备注，重启后持久化（实测通过）。\n- CSV / Markdown 导出严格遵循当前筛选条件（所见即所得），CSV 带 BOM 中文不乱码。\n\n### YouTube / TikTok / X 三平台均衡采集\n- 软配额：多平台时每平台先跑 `ceil(target/N)`，达额暂停、其余跑完后回流补齐。实测目标 15 → 严格 5/5/5。\n- 单平台熔断：某平台连续无新候选只结束自己，不拖垮其它平台。实测三平台并行时 X 水源耗尽不影响 YT/TT 出结果。\n- YouTube：InnerTube 搜索 + continuation 翻页 + RSS 活跃时间 + About 页外链 + 聚合页二跳沉淀跨平台句柄。\n- TikTok：seed_handles 消费 → 小号直采 → 匿名标签页（带 authorStats 完整指标）→ 浏览器多引擎检索四档降级。\n- X：seed_handles → Brave API（可选）→ 小号 GraphQL SearchTimeline → 浏览器检索 + 公开查粉三跳；新增**句柄预过滤**（长度/字符/系统路径/机构词零请求判无效并写 14 天缓存）。\n\n### v1.2.x 无缝热更\n- **`package.json.name` 保持 `creator-finder`**，v1.2.1 的 stage.js 包名校验原样通过。\n- 更新包沿用同一套 robocopy 覆盖逻辑，只跳过 `data` / `results` / `userData` / `logs` / `runtime`。\n- **实测**：中文路径 `C:\\cf-v2-中文升级测试\\` 下铺真实 v1.2.1 → 用 v1 的 `stageZip` 解压 v2 包（包名校验放行）→ robocopy 覆盖（返回码 3）→ 启动后 version=2.0.0、原 `data/seen.json` marker 完好、`results/` 完好、新 `creator-finder.db` 正常初始化、staging 目录清空。六项判决全 true。\n\n### 回归\n- `node _test_v2.cjs` **67/67**（含网络三态、体检、数据库、流水线、三源解析、登录窗纯净性、X 预过滤、多领域词表合并、活跃时间补全与筛选、打包门禁、导出按筛选）。\n- 发布包出厂安检 3/3 通过，0 命中（自动拦截 `.db` / `Partitions` / `Cookies` / 本机开发路径 / `_*.cjs`）。\n- 独立包实测：中文隔离目录 `C:\\cf-v2-独立实测\\` 解压即用，6/6 目标达成（2/2/2），状态备注重启持久化，CSV/MD 导出成功。\n\n## 【Beta 实验性功能】\n\n### 可选本地小号（登录入口 + 直采框架）\n- 设置抽屉内置「打开登录窗口」入口，X / TikTok 各一套独立持久分区（`persist:cf-v2-login-x/tiktok`）。\n- 登录窗绝对纯净：`preload: null`、`contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`（真机 `getLastWebPreferences()` 实测确认）。\n- 有登录态时走直采：TikTok 拦截 `/api/search/user/` 与 `item_list`，X 拦截 GraphQL SearchTimeline，都能直出粉丝数 + 推文时间。\n- 登录态异常（429 / 验证码 / 跳登录页）自动冷却 30 分钟并回退免登录，**不影响其它通道**。\n- **明确边界**：真实小号长跑仍在持续验证中；建议使用备用小号；登录态只存本机独立分区，随时可点「退出并清除」彻底删除；不登录也能正常采集，只是少一档更快的数据通道。\n\n## 【已知边界】\n\n- X 的公开检索拿不到推文时间，所以「最近活跃」列会显示「未提供」（不是停更，需要登录态直采才可能有）。活跃天数筛选对无活跃时间的记录**不排除**。\n- 活跃时间补全有单轮预算（默认 25 次），且只对筛选区间内的候选补，避免为区间外的号白跑请求。\n- 更新检查在 v2.0.0 上是「从旧版升上来」的单向链路；v2.0.0 → 2.0.1 的链路等 2.0.1 发布后验证。\n\n## 【升级方式】\n\n- v1.2.x 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启（data / results 保留）。\n- 便携版：同上下载便携包，或手动解压覆盖（data / results 不会被覆盖）。\n- 首次运行新版本会在原 `data/` 目录旁新建 `creator-finder.db`，v1 的 `seen.json` 不会被删除或改写。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`；更新器强制校验，不匹配直接拒绝安装。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-1.2.1-portable.zip",
-      "size": 115165102,
-      "sha256": "5C1BC5CE5CC10B509026AB64F423A1F766C3E43D384948138C4C644ABC05D259",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-1.2.1-portable.zip",
+      "name": "creator-finder-2.0.0-portable.zip",
+      "size": 115547844,
+      "sha256": "AD4D18869EB62ED31C9404BE82999B2F17186A7596BAED0DC4088048722BA1AD",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.0/creator-finder-2.0.0-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-1.2.1-standard.zip",
-      "size": 115164904,
-      "sha256": "A82C0EB160EB47B14D466F67542A667E4102AEDE2E3AFC6FFA3C95C35670F391",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-1.2.1-standard.zip",
+      "name": "creator-finder-2.0.0-standard.zip",
+      "size": 115547642,
+      "sha256": "97E1F3277CF9CB446309C9DE88B3582D0A0C86D477F7C0E602C082424D528B58",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.0/creator-finder-2.0.0-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-1.2.1.zip",
-      "size": 190842,
-      "sha256": "B04835EA6ABA4A04E14449D3B356FCFF922289076A0EA572C09F749B405B4C07",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v1.2.1/creator-finder-source-1.2.1.zip"
+      "name": "creator-finder-source-2.0.0.zip",
+      "size": 103507,
+      "sha256": "8D515BFBC125A2D1CC339BCDE0A71AD313544784B880B0C990BCA5EE282C1BF8",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.0/creator-finder-source-2.0.0.zip"
     }
   }
 }
