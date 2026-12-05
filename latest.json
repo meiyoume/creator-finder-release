@@ -1,27 +1,27 @@
 {
-  "version": "2.0.1",
-  "publishedAt": "2026-12-05T13:05:29.486Z",
-  "notes": "# v2.0.1 · 紧急修复与浅色改版\n\nv2.0.0 真机上手后暴露的 3 个体验问题，这一版全部修完并用真实鼠标点击回归验证。\n\n## 【v2.0.1 已修复并完整实测】\n\n### 1. 「开始采集」点了完全没反应（P0）\n- **根因**：v2.0.0 重做工作台 UI 时，`#startBtn` / `#stopBtn` 的 click 监听器整段丢失。按钮样式、hover 都正常，但点击不触发任何逻辑，导致日志永远停在「暂无」。\n- **同时修掉两个同源缺陷**：5 秒登录态轮询 `setInterval(refreshLogin)` 也被丢失，导致「登录成功自动识别 / 自动关窗」整条链路失效；`openLogin` 里 `await win.loadURL()` 在代理下会阻塞几十秒，让「打开登录窗口」也像没反应。\n- **加固**：所有异步按钮（开始 / 停止 / 检查更新 / 保存代理 / 体检 / 保存 Brave Key / 打开数据目录 / 打开登录窗 / 退出清除 / 引导操作）统一套 `guard(name, fn)`；任何异常都会写日志 + 弹顶部 Toast，不再可能「静默吞错」。\n- **点击即时反馈**：按钮进入「启动中…」加载态并禁用防连点 → 自动展开底部运行日志 → 立刻打第一行「正在启动：…」→ 进度条出现。\n\n### 2. 左下三个实时计数只有「新命中」在动\n- **根因**：流水线 `progress` 事件只推送了 `requests / found / target / phase`，前端却在读 `msg.stats.cacheSkipped` 和 `msg.stats.inserted`，两个字段恒为 `undefined`。所以「缓存跳过」「新入库」整轮采集期间一直显示 0，只有 `done` 事件到达才一次性跳到终值。\n- **修法**：`progress` 事件携带实时 `stats` 快照；缓存跳过（不发请求）与入库（请求已发）两个计数点各主动补推一次，数字随采集过程实时增长。\n- **实测**：真实鼠标点击开始采集，基线 `0 / 0 / 0` → 采集中 `新命中 1 / 缓存跳过 157 / 新入库 7`。\n\n### 3. 明亮浅色主题成为默认\n- 彻底替换掉 v2.0.0 的深色页面：柔和浅灰蓝底 `#f4f7fb`、纯白圆角卡片 `#ffffff` + 浅投影 + `#e2e8f0` 描边、深石板灰正文 `#1e293b`、清透品牌蓝主按钮 `#2563eb`、平台色标与状态徽标全部改成浅色高对比配色。\n- 顶栏提供极简「浅色 / 深色」切换图标，**默认浅色并持久化**（`localStorage['cf2-theme']`），首屏内联脚本预置主题、无闪白。\n- 保留 v2.0.0 的好布局：顶部常驻体检灯 + 左侧精简任务栏 + 右侧 CRM 主视图 + 底部可折叠运行日志，没有退回 v1 的杂乱排布。\n- 顺手修掉一批肉眼可见的排版瑕疵：左侧「开始采集」被内容挤出视口（改为「滚动区 + 底部常驻动作区」）、表格 9 列撑出横向滚动条（`table-layout: fixed` + 列宽预算）、空状态徽章在白底上显示为空白块、自定义粉丝输入框错位、进度文字贴底、抽屉滚动位置把分组标题切成半行。\n\n### 4. 本地小号登录改成傻瓜式向导\n- 卡片上方一行定心丸：**「不登小号也能直接搜；登录备用小号仅用于给 X / TikTok 提速。」**\n- 3 步操作引导：① 点「打开登录窗口」等登录页 → ② 推荐用**账号 / 邮箱 + 密码**登录（不要用 Google / Apple 快捷登录，内置窗口容易被拦截）→ ③ 看到正常首页后**直接关闭弹窗**（或等软件自动识别），状态变绿「已连接」即完成。\n- 交互增强：点击后按钮立刻变「等待登录中…」并禁用，旁边显示动态提示「等待登录中…请在弹出的窗口完成登录」；后台轮询检测到登录 Cookie 成功后**自动关闭登录弹窗**，并在设置页弹绿色成功提示「X / TikTok 已连接成功」。\n- 抽屉标题「设置与本地小号」被裁切的布局 Bug 一并修好（加大内边距 + 行高）。\n- 打开登录窗改为**无阻塞**：`win.loadURL()` fire-and-forget 且挂了完整 `.catch()`，用户秒关窗口（`ERR_ABORTED`）或网络中断都不会产生未捕获 Promise 异常，也不会被误记成「登录页加载失败」。\n\n## 【v2.0.0 保留能力】\n\n网络层统一走 Electron `session.fetch()`（代理栏留空 = 跟随系统代理）、开机 4 探针体检灯、本地 SQLite 博主库与毫秒级重筛、14 天防重缓存、三平台软配额 5/5/5 均衡、单平台熔断、CSV / Markdown 按筛选导出、v1.2.x 无缝热更（`package.json.name` 保持 `creator-finder`）。\n\n## 【Beta 实验性功能】\n\n### 可选本地小号\n- X / TikTok 各一套独立持久分区（`persist:cf-v2-login-x/tiktok`），登录窗绝对纯净：`preload: null`、`contextIsolation: true`、`sandbox: true`、`nodeIntegration: false`（真机 `getLastWebPreferences()` 实测确认）。\n- 有登录态时走直采；异常（429 / 验证码 / 跳登录页）自动冷却 30 分钟并回退免登录，不影响其它通道。\n- **明确边界**：真实小号长跑仍在持续验证中；建议使用备用小号；登录态只存本机独立分区，随时可点「退出并清除」彻底删除。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **69/69 全绿**（v2.0.0 的 67 条 + 新增 2 条：`progress` 事件携带 stats 快照的实时计数回归、`win.loadURL` catch 兜底回归）。\n- **真实鼠标点击验收 16/16 全过**（CDP `Input.dispatchMouseEvent` 派发 true 鼠标事件，未用任何 fetch/curl 替代点击）：JS Error = 0、按钮完整在视口内且命中测试通过、点击后进入运行态、日志即时刷出、真实博主数据渲染到右侧表格、三个计数器从 0 实时增长、抽屉标题无裁切、3 步引导齐全、定心丸文案正确、打开登录窗出现「等待登录中…」、关窗后自动复位。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【已知边界】\n\n- X 的公开检索拿不到推文时间，所以「最近活跃」列会显示「未提供」（不是停更，需要登录态直采才可能有）。活跃天数筛选对无活跃时间的记录**不排除**。\n- 活跃时间补全有单轮预算（默认 25 次），且只对筛选区间内的候选补。\n\n## 【升级方式】\n\n- v1.2.x / v2.0.0 安装版：软件内「检查更新」→ 下载标准包 → 自动覆盖并重启（`data` / `results` 保留）。\n- 便携版：同上下载便携包，或手动解压覆盖（`data` / `results` 不会被覆盖）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`；更新器强制校验，不匹配直接拒绝安装。\n",
+  "version": "2.0.2",
+  "publishedAt": "2026-12-05T17:29:48.306Z",
+  "notes": "# v2.0.2 · 更新器安装链路修复\n\n修 v2.0.0 / v2.0.1 上「检查更新 → 下载 → 安装」报 `安装失败: updater.install is not a function` 的 P0 缺陷。\n\n## 【v2.0.2 已修复并完整实测】\n\n### 1. 应用内「安装更新」根本不存在（P0）\n- **根因**：`server.js` 的 `POST /api/update/install` 一直在调 `updater.install()`，但 `src/infra/updater.js` 的导出只有 `check / download / cancel / cleanupTemp / cmpVersion / pickAssets` —— **`install` 从未实现**。v2 重写更新器时把安装这一整段丢了，所以用户点上「安装」立刻 TypeError，热更链路在最后一步断掉。\n- **另一个连带缺陷**：`tempFile()` 把下载文件放在 `%TEMP%\\creator-finder-v2-update`，而 `stage.js` 与卫生检查都用 `%TEMP%\\creator-finder-update`。两个目录不一致的结果是「下载成功但安装找不到文件」，且临时包永远清不掉。已统一到 `creator-finder-update`。\n- **还有一个潜在坑**：`appDir` 默认值写成 `path.join(__dirname, '..')`，而 `__dirname` 是 `src/infra`，只退到 `src`。真按默认值跑会把新版文件覆盖进 `src/` 而不是程序根目录（包更新了但不生效）。已改为退两级，并由 `server.js` 显式传 `__dirname`。\n\n### 2. 安装链路补齐（安全边界在前）\n- **路径白名单**：只接受 `%TEMP%\\creator-finder-update\\` 下的 `.zip` / `.exe`，父目录用 `realpath` 比对，`../` 穿越、目录外路径、错误扩展名一律拒绝。\n- **解压 + 包名校验**：交给 `stage.js`，`package.json.name` 必须是 `creator-finder`，换错包直接拒绝覆盖。\n- **覆盖策略**：生成 `apply-update.bat`，`robocopy /E` 显式 `/XD data results userData logs runtime` + `/XF portable.flag` —— 用户数据、运行时、便携标记全部保留。\n- **刷盘再退出**：先拉起独立替换进程（`Start-Process`，不受 Electron 作业对象牵连），再 `app.quit()` 触发 `before-quit` 里的 `db.close()`，保证数据库落盘后才开始覆盖。\n- **清场**：覆盖完就地 `rmdir` 掉本次 `staging-*`，并删掉下载的 zip，不留几百 MB 垃圾；然后自动重启新版本。\n\n### 3. 更新器支持本地/自建更新源\n- 设 `CF_UPDATE_BASE=http://host:port` 即走该源的 `latest.json`（不回落 GitHub），资产可只写文件名、自动补全绝对 URL。用于内网分发、离线包与自动化验收。\n- 新增只读探针 `GET /api/update/source`，一眼看出当前连的是本地源还是 GitHub。\n\n### 4. 端口可覆盖（仅测试用）\n- `electron-main.js` 的端口支持 `CF_PORT` 覆盖，默认仍是 17898。目的是同一台机器上并行跑「已安装正式版 + 隔离目录验收实例」时不会互相抢端口，不影响正常用户。\n- `server.js` 的 `port: 0` 不再被 `|| 17898` 吞掉（之前单测指定随机端口会静默变成固定端口，撞上用户正在运行的实例）。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **71/71 全绿**（新增 3 条：`typeof updater.install === 'function'` 与三条 `/api/update/*` 契约对齐、路径白名单拦截穿越/越界/错扩展、`install()` 生成的 robocopy 脚本确实保留 `data/results/userData/logs/portable.flag` 并清 `staging-*`）。\n- **v2 → v2 真机热更闭环实测**：中文隔离目录 `C:\\cf-v2-自更新实测\\` 铺一套伪装成 2.0.1 的真实 v2 程序 + 带标记的数据库记录，配本地 HTTP 更新源指向真 `creator-finder-2.0.2-portable.zip`，**在真实可见窗口里用鼠标点「检查更新」**走完「确认 → 下载 → 安装 → 自动覆盖重启」；结果为版本号变 2.0.2、标记数据与人工备注完整保留、`portable.flag` 保住、`%TEMP%\\creator-finder-update` 清空、无任何 TypeError。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【v2.0.1 保留修复】\n\n「开始采集」点击无响应的 P0（`#startBtn`/`#stopBtn` 监听器丢失）、左下三个实时计数只有「新命中」在动（`progress` 事件补 `stats` 快照）、明亮浅色默认主题、本地小号 3 步登录向导与无阻塞打开（`loadURL` 的 `ERR_ABORTED` 兜底）。\n\n## 【已知边界】\n\n- 自动更新仍是「zip 覆盖 + 重启」模式，不是增量更新；包约 110MB。\n- 更新源若走 jsDelivr，新版本首小时可能读到边缘缓存旧版（更新器第一优先 `api.github.com`，正常不受影响）。\n- X 的公开检索拿不到推文时间，「最近活跃」列显示「未提供」（需要登录态直采）。\n\n## 【升级方式】\n\n- v1.2.x / v2.0.0 / v2.0.1 安装版：软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n- 便携版：同上；`portable.flag` 会被保留，覆盖后仍是便携版。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`；更新器强制校验，不匹配直接拒绝安装。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-2.0.1-portable.zip",
-      "size": 115554160,
-      "sha256": "6BFE312AC1FF70A7FBEB49C1F5B360C578E517E06AC49ACD60A0B7D61DC37178",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.1/creator-finder-2.0.1-portable.zip",
+      "name": "creator-finder-2.0.2-portable.zip",
+      "size": 115562439,
+      "sha256": "2BF8C27E35E236B2EA1D3D3D2D4E55A725F02FCE982F1387DB05967EC0C2A052",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-2.0.2-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-2.0.1-standard.zip",
-      "size": 115553959,
-      "sha256": "3FEAE80B5246906308B4C8A5BA0131E956DB4E93663E3318723DCE0C769E4BF8",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.1/creator-finder-2.0.1-standard.zip",
+      "name": "creator-finder-2.0.2-standard.zip",
+      "size": 115562237,
+      "sha256": "5BFB79F5B765EB4CBAB634EA68754D3E5CC0C0DAF6657716DA69A27340A7AC55",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-2.0.2-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-2.0.1.zip",
-      "size": 109823,
-      "sha256": "91847FE6EAFBD31E18097584FED13BC54692B6762DD259D928D55D889FF9CCCC",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.1/creator-finder-source-2.0.1.zip"
+      "name": "creator-finder-source-2.0.2.zip",
+      "size": 118101,
+      "sha256": "AF1EFE4EF905B24C4D89A785399AD335C21BDC921371649DC4AF4A1D1F464BBD",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-source-2.0.2.zip"
     }
   }
 }
