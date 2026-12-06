@@ -1,27 +1,27 @@
 {
-  "version": "2.0.2",
-  "publishedAt": "2026-12-05T17:29:48.306Z",
-  "notes": "# v2.0.2 · 更新器安装链路修复\n\n修 v2.0.0 / v2.0.1 上「检查更新 → 下载 → 安装」报 `安装失败: updater.install is not a function` 的 P0 缺陷。\n\n## 【v2.0.2 已修复并完整实测】\n\n### 1. 应用内「安装更新」根本不存在（P0）\n- **根因**：`server.js` 的 `POST /api/update/install` 一直在调 `updater.install()`，但 `src/infra/updater.js` 的导出只有 `check / download / cancel / cleanupTemp / cmpVersion / pickAssets` —— **`install` 从未实现**。v2 重写更新器时把安装这一整段丢了，所以用户点上「安装」立刻 TypeError，热更链路在最后一步断掉。\n- **另一个连带缺陷**：`tempFile()` 把下载文件放在 `%TEMP%\\creator-finder-v2-update`，而 `stage.js` 与卫生检查都用 `%TEMP%\\creator-finder-update`。两个目录不一致的结果是「下载成功但安装找不到文件」，且临时包永远清不掉。已统一到 `creator-finder-update`。\n- **还有一个潜在坑**：`appDir` 默认值写成 `path.join(__dirname, '..')`，而 `__dirname` 是 `src/infra`，只退到 `src`。真按默认值跑会把新版文件覆盖进 `src/` 而不是程序根目录（包更新了但不生效）。已改为退两级，并由 `server.js` 显式传 `__dirname`。\n\n### 2. 安装链路补齐（安全边界在前）\n- **路径白名单**：只接受 `%TEMP%\\creator-finder-update\\` 下的 `.zip` / `.exe`，父目录用 `realpath` 比对，`../` 穿越、目录外路径、错误扩展名一律拒绝。\n- **解压 + 包名校验**：交给 `stage.js`，`package.json.name` 必须是 `creator-finder`，换错包直接拒绝覆盖。\n- **覆盖策略**：生成 `apply-update.bat`，`robocopy /E` 显式 `/XD data results userData logs runtime` + `/XF portable.flag` —— 用户数据、运行时、便携标记全部保留。\n- **刷盘再退出**：先拉起独立替换进程（`Start-Process`，不受 Electron 作业对象牵连），再 `app.quit()` 触发 `before-quit` 里的 `db.close()`，保证数据库落盘后才开始覆盖。\n- **清场**：覆盖完就地 `rmdir` 掉本次 `staging-*`，并删掉下载的 zip，不留几百 MB 垃圾；然后自动重启新版本。\n\n### 3. 更新器支持本地/自建更新源\n- 设 `CF_UPDATE_BASE=http://host:port` 即走该源的 `latest.json`（不回落 GitHub），资产可只写文件名、自动补全绝对 URL。用于内网分发、离线包与自动化验收。\n- 新增只读探针 `GET /api/update/source`，一眼看出当前连的是本地源还是 GitHub。\n\n### 4. 端口可覆盖（仅测试用）\n- `electron-main.js` 的端口支持 `CF_PORT` 覆盖，默认仍是 17898。目的是同一台机器上并行跑「已安装正式版 + 隔离目录验收实例」时不会互相抢端口，不影响正常用户。\n- `server.js` 的 `port: 0` 不再被 `|| 17898` 吞掉（之前单测指定随机端口会静默变成固定端口，撞上用户正在运行的实例）。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **71/71 全绿**（新增 3 条：`typeof updater.install === 'function'` 与三条 `/api/update/*` 契约对齐、路径白名单拦截穿越/越界/错扩展、`install()` 生成的 robocopy 脚本确实保留 `data/results/userData/logs/portable.flag` 并清 `staging-*`）。\n- **v2 → v2 真机热更闭环实测**：中文隔离目录 `C:\\cf-v2-自更新实测\\` 铺一套伪装成 2.0.1 的真实 v2 程序 + 带标记的数据库记录，配本地 HTTP 更新源指向真 `creator-finder-2.0.2-portable.zip`，**在真实可见窗口里用鼠标点「检查更新」**走完「确认 → 下载 → 安装 → 自动覆盖重启」；结果为版本号变 2.0.2、标记数据与人工备注完整保留、`portable.flag` 保住、`%TEMP%\\creator-finder-update` 清空、无任何 TypeError。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【v2.0.1 保留修复】\n\n「开始采集」点击无响应的 P0（`#startBtn`/`#stopBtn` 监听器丢失）、左下三个实时计数只有「新命中」在动（`progress` 事件补 `stats` 快照）、明亮浅色默认主题、本地小号 3 步登录向导与无阻塞打开（`loadURL` 的 `ERR_ABORTED` 兜底）。\n\n## 【已知边界】\n\n- 自动更新仍是「zip 覆盖 + 重启」模式，不是增量更新；包约 110MB。\n- 更新源若走 jsDelivr，新版本首小时可能读到边缘缓存旧版（更新器第一优先 `api.github.com`，正常不受影响）。\n- X 的公开检索拿不到推文时间，「最近活跃」列显示「未提供」（需要登录态直采）。\n\n## 【升级方式】\n\n- v1.2.x / v2.0.0 / v2.0.1 安装版：软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n- 便携版：同上；`portable.flag` 会被保留，覆盖后仍是便携版。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`；更新器强制校验，不匹配直接拒绝安装。\n",
+  "version": "2.0.3",
+  "publishedAt": "2026-12-06T02:24:58.016Z",
+  "notes": "# v2.0.3 · 热更兼容性修复\n\n修复 Windows 用户名含空格时应用内自动更新静默不执行的缺陷（临时目录路径含空格会使 PowerShell 替换脚本的参数被切断，安装流程假成功）。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **72/72 全绿**（新增 1 条：系统临时目录在「无空格 / 含空格 / 空格+中文+括号 / 含单引号」四种形态下，替换脚本都必须被真实执行）。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【升级方式】\n\n- 软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-2.0.2-portable.zip",
-      "size": 115562439,
-      "sha256": "2BF8C27E35E236B2EA1D3D3D2D4E55A725F02FCE982F1387DB05967EC0C2A052",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-2.0.2-portable.zip",
+      "name": "creator-finder-2.0.3-portable.zip",
+      "size": 115562781,
+      "sha256": "026F72EB2C8B1B35C78B10B51010C8E709599590FFB31DB0D0CFF6B91038C7BD",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-2.0.3-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-2.0.2-standard.zip",
-      "size": 115562237,
-      "sha256": "5BFB79F5B765EB4CBAB634EA68754D3E5CC0C0DAF6657716DA69A27340A7AC55",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-2.0.2-standard.zip",
+      "name": "creator-finder-2.0.3-standard.zip",
+      "size": 115562580,
+      "sha256": "795E906BFAB7E0EAD0BCBE8C287C67EE506297C22F00ED44D7D8C31A762D0C23",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-2.0.3-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-2.0.2.zip",
-      "size": 118101,
-      "sha256": "AF1EFE4EF905B24C4D89A785399AD335C21BDC921371649DC4AF4A1D1F464BBD",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.2/creator-finder-source-2.0.2.zip"
+      "name": "creator-finder-source-2.0.3.zip",
+      "size": 118443,
+      "sha256": "59CA8E928E1CB63BAFA409AFB1065F7476B1D2B6C26CA3674D8BC6AE0363E3A7",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-source-2.0.3.zip"
     }
   }
 }
