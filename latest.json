@@ -1,27 +1,27 @@
 {
-  "version": "2.0.3",
-  "publishedAt": "2026-12-06T02:24:58.016Z",
-  "notes": "# v2.0.3 · 热更兼容性修复\n\n修复 Windows 用户名含空格时应用内自动更新静默不执行的缺陷（临时目录路径含空格会使 PowerShell 替换脚本的参数被切断，安装流程假成功）。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **72/72 全绿**（新增 1 条：系统临时目录在「无空格 / 含空格 / 空格+中文+括号 / 含单引号」四种形态下，替换脚本都必须被真实执行）。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【升级方式】\n\n- 软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`。\n",
+  "version": "2.0.4",
+  "publishedAt": "2026-12-06T04:47:19.255Z",
+  "notes": "# v2.0.4 · 秒停与浅色工作台精修\n\n## 【P0 修复：点「停止」卡顿很久】\n\n采集过程中点「停止」原来要等很久才停得下来。根因是隐藏工作窗的加载 Promise 只监听页面事件，窗口被销毁后那些事件不保证触发，于是一路等满 20 秒加载超时。\n\n本次改为全链路可中断：\n\n- 所有限速等待、滚动等待、页面渲染等待统一走可中断的 sleep，中断信号一到立刻退出，不再跑满定时器；\n- 浏览器层新增强制中断：清空尚未开始的排队任务并以 AbortError 拒绝、立刻拒绝正在挂起的加载/滚动等待、立刻销毁所有匿名工作窗，绝不等加载超时；\n- 停止后设 2 秒硬收口兜底：即使某个源异常未及时返回，也会强制刷盘并释放运行锁，随后被丢弃的协程不再向前端推送任何日志；\n- 点「停止」立刻把按钮切成禁用的「正在停止…」，收到结束事件立刻恢复「开始采集」，并记录停止耗时。\n\n实测（真实鼠标点击、三平台同时跑、隐藏工作窗正在忙）：点停止到按钮恢复 **42 / 152 / 171 / 189 ms**，硬标准 1500ms；停止后连续观察 5 秒无新日志、隐藏工作窗数归零、可立刻再次开始采集。\n\n## 【浅色工作台视觉精修】\n\n- 原生标题栏跟随浅色/深色主题实时同步，修掉「黑顶配白身」的割裂；窗口标题统一为「国外小博主寻找器」；\n- 平台选择改为一行三列紧凑卡片开关，消灭整行空白；「采集目标」改为严格两列网格，标签、输入框、下拉框逐行对齐；\n- 右侧博主库整体收进纯白圆角卡片（轻描边 + 柔和阴影），与浅灰蓝底色拉开层级，左右两栏底边对齐；\n- 删掉表格上方的调试计时字样，只保留清爽的「共 N 位博主」；体检胶囊内的延迟与代理地址调深对比度；\n- 修复多处裁切：自定义粉丝上限「20000」被截成「2000」、备注输入框溢出列宽、简介列只用 65% 宽度导致长文挤压、导出按钮换行。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **82/82 全绿**（新增 10 条：可中断等待的同步/亚秒退出、强制中断立刻拒绝排队任务、停闸后拒绝新任务、2 秒硬收口兜底等）。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【升级方式】\n\n- 软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-2.0.3-portable.zip",
-      "size": 115562781,
-      "sha256": "026F72EB2C8B1B35C78B10B51010C8E709599590FFB31DB0D0CFF6B91038C7BD",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-2.0.3-portable.zip",
+      "name": "creator-finder-2.0.4-portable.zip",
+      "size": 115572320,
+      "sha256": "C4EF1C9E44E382AC4FA9A18808469DD3A64B652F05E2709C6759FBFD830DF747",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-2.0.4-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-2.0.3-standard.zip",
-      "size": 115562580,
-      "sha256": "795E906BFAB7E0EAD0BCBE8C287C67EE506297C22F00ED44D7D8C31A762D0C23",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-2.0.3-standard.zip",
+      "name": "creator-finder-2.0.4-standard.zip",
+      "size": 115572118,
+      "sha256": "1FAA9253107C0F21E745BD9009161D44155997294FEC296C56B37FC090D0BCBE",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-2.0.4-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-2.0.3.zip",
-      "size": 118443,
-      "sha256": "59CA8E928E1CB63BAFA409AFB1065F7476B1D2B6C26CA3674D8BC6AE0363E3A7",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.3/creator-finder-source-2.0.3.zip"
+      "name": "creator-finder-source-2.0.4.zip",
+      "size": 127972,
+      "sha256": "6EE004BCA94673FBDF519DFA260063F65BBB23276D275CAA3BF4FEE220735296",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-source-2.0.4.zip"
     }
   }
 }
