@@ -1,27 +1,27 @@
 {
-  "version": "2.0.4",
-  "publishedAt": "2026-12-06T04:47:19.255Z",
-  "notes": "# v2.0.4 · 秒停与浅色工作台精修\n\n## 【P0 修复：点「停止」卡顿很久】\n\n采集过程中点「停止」原来要等很久才停得下来。根因是隐藏工作窗的加载 Promise 只监听页面事件，窗口被销毁后那些事件不保证触发，于是一路等满 20 秒加载超时。\n\n本次改为全链路可中断：\n\n- 所有限速等待、滚动等待、页面渲染等待统一走可中断的 sleep，中断信号一到立刻退出，不再跑满定时器；\n- 浏览器层新增强制中断：清空尚未开始的排队任务并以 AbortError 拒绝、立刻拒绝正在挂起的加载/滚动等待、立刻销毁所有匿名工作窗，绝不等加载超时；\n- 停止后设 2 秒硬收口兜底：即使某个源异常未及时返回，也会强制刷盘并释放运行锁，随后被丢弃的协程不再向前端推送任何日志；\n- 点「停止」立刻把按钮切成禁用的「正在停止…」，收到结束事件立刻恢复「开始采集」，并记录停止耗时。\n\n实测（真实鼠标点击、三平台同时跑、隐藏工作窗正在忙）：点停止到按钮恢复 **42 / 152 / 171 / 189 ms**，硬标准 1500ms；停止后连续观察 5 秒无新日志、隐藏工作窗数归零、可立刻再次开始采集。\n\n## 【浅色工作台视觉精修】\n\n- 原生标题栏跟随浅色/深色主题实时同步，修掉「黑顶配白身」的割裂；窗口标题统一为「国外小博主寻找器」；\n- 平台选择改为一行三列紧凑卡片开关，消灭整行空白；「采集目标」改为严格两列网格，标签、输入框、下拉框逐行对齐；\n- 右侧博主库整体收进纯白圆角卡片（轻描边 + 柔和阴影），与浅灰蓝底色拉开层级，左右两栏底边对齐；\n- 删掉表格上方的调试计时字样，只保留清爽的「共 N 位博主」；体检胶囊内的延迟与代理地址调深对比度；\n- 修复多处裁切：自定义粉丝上限「20000」被截成「2000」、备注输入框溢出列宽、简介列只用 65% 宽度导致长文挤压、导出按钮换行。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **82/82 全绿**（新增 10 条：可中断等待的同步/亚秒退出、强制中断立刻拒绝排队任务、停闸后拒绝新任务、2 秒硬收口兜底等）。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【升级方式】\n\n- 软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`。\n",
+  "version": "2.0.5",
+  "publishedAt": "2026-12-07T11:17:35.436Z",
+  "notes": "# v2.0.5 · 官网原版图标与人话提示\n\n## 【平台图标全面升级为官网原版矢量标】\n\n三个平台的标识不再用 `YT` / `TT` / `X` 字母方块，换成内联的官方原版 SVG：\n\n- **YouTube**：官方红色圆角矩形 + 居中白色播放三角（#FF0000）；\n- **TikTok**：官方青/粉/白三层重影音符（浅色为黑底，深色为白底黑标）；\n- **X**：官方标准 X 几何标（浅色为黑底白字，深色为白底黑字）。\n\n图标全部离线内联在页面里（`<symbol>` + `<use>`），零外链、零额外请求，断网也清晰。统一应用到三处：右侧博主列表平台列（24px，悬停显示平台全称）、左侧平台开关（16px，选中加浅环 / 未选中灰度）、本地库顶部平台筛选 Tab（14px）。\n\n浅色与深色双主题各自使用对应的官方变体，深色模式下黑底图标不会糊成一块。\n\n## 【「水源耗尽」改为易懂的「暂无更多」】\n\n工程黑话「水源耗尽」全部替换为「暂无更多」，并补上原因与行动建议：\n\n- 徽标悬停可看到本轮为什么没有新候选；\n- 运行日志按平台给出具体引导，例如 X 会提示「免登录搜索引擎可能触发了验证冷却，建议在『设置与小号』配置免费 Brave API Key 或登录备用小号提速」。\n\n## 【修复左侧平台开关点击失效】\n\n左侧「平台」的三个开关此前点了没有反应。根因是 `<label>` 包着 `<input>`，真实鼠标点击会让行上的处理器执行两遍、状态一开一关又回到原样。改为只监听 `<input>` 的 `change` 事件，并补上运行中禁止改动时的状态回滚。\n\n## 【回归与验收】\n\n- `node _test_v2.cjs` **85/85 全绿**（新增 3 条：内联 sprite 与官方配色、深色双 symbol 变体、黑话清除与建议文案）。\n- 真实鼠标 UI 校验 16 项全过：三处图标尺寸精确（24/16/14）、symbol 真实解析出几何、无裁切、表格无横向滚动、浅色/深色变体正确切换、Tab 与平台开关真实点击生效、JS Error = 0。\n- 发布包出厂安检 3/3 通过，0 命中。\n\n## 【升级方式】\n\n- 软件内「检查更新」→ 下载 → 安装 → 自动覆盖重启（`data` / `results` / `userData` 保留）。\n\n## 【校验值】\n\n见下方 `latest.json` 或 Release 页面三个资产的 `sha256`。\n",
   "assets": {
     "portable": {
-      "name": "creator-finder-2.0.4-portable.zip",
-      "size": 115572320,
-      "sha256": "C4EF1C9E44E382AC4FA9A18808469DD3A64B652F05E2709C6759FBFD830DF747",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-2.0.4-portable.zip",
+      "name": "creator-finder-2.0.5-portable.zip",
+      "size": 115576497,
+      "sha256": "B35FF64B4FF25A852238506FDDD44454C1724C7264119F6BAEEA4460A3804177",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.5/creator-finder-2.0.5-portable.zip",
       "portable": true
     },
     "standard": {
-      "name": "creator-finder-2.0.4-standard.zip",
-      "size": 115572118,
-      "sha256": "1FAA9253107C0F21E745BD9009161D44155997294FEC296C56B37FC090D0BCBE",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-2.0.4-standard.zip",
+      "name": "creator-finder-2.0.5-standard.zip",
+      "size": 115576295,
+      "sha256": "44BD5696E19564F096E10A967ADF6E7A9151DDB278C4DF636BF19BAE883E2A17",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.5/creator-finder-2.0.5-standard.zip",
       "portable": false
     },
     "source": {
-      "name": "creator-finder-source-2.0.4.zip",
-      "size": 127972,
-      "sha256": "6EE004BCA94673FBDF519DFA260063F65BBB23276D275CAA3BF4FEE220735296",
-      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.4/creator-finder-source-2.0.4.zip"
+      "name": "creator-finder-source-2.0.5.zip",
+      "size": 132149,
+      "sha256": "AA783E22C6F97CE8648F2EC063FAE9624EFF04448674A1E6CDFFB703DB50B467",
+      "url": "https://github.com/meiyoume/creator-finder-release/releases/download/v2.0.5/creator-finder-source-2.0.5.zip"
     }
   }
 }
